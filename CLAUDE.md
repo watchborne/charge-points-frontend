@@ -190,6 +190,7 @@ app/
     404/                   # top-level not-found page
     login/                 # login page (OTP sign-in)
     signup/                # alpha access-request page (gated, admin-approved)
+      verify/              # email-confirmation landing page reached from the signup email
   app/providers/QueryProvider.tsx  # wraps the dashboard in a TanStack Query
                                     #   QueryClientProvider (see Data access
                                     #   layers below) — note this sits outside
@@ -288,8 +289,12 @@ here — a request without a session simply reaches the backend with no token.
   charge-point feature as its own module and spread it into `chargePointsApi`, not
   into `api-charge-points.ts`. `lib/api-me.ts`
   (`api.Me.getMe()`) fetches the caller's own scoped charge points via
-  `GET /api/me`; `lib/api-access-requests.ts` (`api.AccessRequests.requestAccess`)
-  posts an alpha access request from `/signup` (see Authentication below).
+  `GET /api/me`; `lib/api-access-requests.ts` (`api.AccessRequests`) covers the
+  alpha access-request flow (see Authentication below): `requestAccess` posts the
+  request from `/signup`, `checkLoginAccess` asks `/api/access-requests/check-login`
+  whether an email may sign in, and `verifyEmail` confirms the emailed link via
+  `/api/access-requests/verify-email`. Both check endpoints are public, so
+  they go through the same proxy pattern as `/api/access-requests`.
   `lib/api-commissioning-token.ts` (`api.CommissioningToken`) proxies
   `GET`/`POST` `/api/me/commissioning-token` for the installer
   self-service commissioning-token flow on `/app/configuration`
@@ -562,9 +567,16 @@ hook — do not construct `new WebSocket` directly in components. Prefer
   It does **not** create a Supabase user directly — it POSTs the visitor's
   email via `api.AccessRequests.requestAccess` to the public, unauthenticated
   `app/api/access-requests/route.ts` proxy (idempotent on email backend-side).
-  Approval happens out-of-band: an admin invites the email from the Supabase
-  dashboard, which is what actually creates the auth user — `/login`'s
-  `shouldCreateUser: false` then naturally admits only invited users.
+  The backend then emails a confirmation link to `/signup/verify?token=…`, which
+  `signup/verify/page.tsx` redeems through `api.AccessRequests.verifyEmail`. An
+  unconfirmed request cannot be approved, so the email is confirmed before an admin
+  acts on it.
+  `/login` calls `api.AccessRequests.checkLoginAccess` before `signInWithOtp`, so a
+  pending or uninvited email gets an explanation instead of a code it can't use.
+  Approval happens out-of-band: an admin approves the request on the backend (its
+  `db:decide-access-request` script, which invites the email), and the invite is what
+  actually creates the auth user. `/login`'s `shouldCreateUser: false` then naturally
+  admits only invited users.
 
 ### UI
 
