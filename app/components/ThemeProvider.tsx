@@ -26,13 +26,11 @@ const applyTheme = (selectedTheme: Theme) => {
 
 export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   const [theme, setTheme] = useState<Theme>("light");
-  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     const stored = (safeLocalStorage.getItem(THEME_STORAGE_KEY) as Theme) || "light";
     setTheme(stored);
     applyTheme(stored);
-    setMounted(true);
   }, []);
 
   const updateTheme = (newTheme: Theme) => {
@@ -41,10 +39,8 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
     applyTheme(newTheme);
   };
 
-  if (!mounted) {
-    return <>{children}</>;
-  }
-
+  // Always the same element: swapping it for another type once mounted would
+  // make React unmount and remount the whole app below it.
   return (
     <ThemeContext.Provider value={{ theme, setTheme: updateTheme }}>
       {children}
