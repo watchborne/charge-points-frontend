@@ -1,6 +1,7 @@
 "use client";
 
-import { Tabs, TabsList, TabsTrigger } from "@watchborne/electrons";
+import { Skeleton, Tabs, TabsList, TabsTrigger } from "@watchborne/electrons";
+import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 
@@ -8,15 +9,41 @@ import {
   AlertsPanel,
   type AlertListEntry,
 } from "@/app/[locale]/app/charge-points/components/AlertsPanel";
-import { ChargePointConsumptionPanel } from "@/app/[locale]/app/charge-points/components/ChargePointConsumptionPanel";
-import {
-  ChargingSessionsPanel,
-  type ChargingSessionListEntry,
-} from "@/app/[locale]/app/charge-points/components/ChargingSessionsPanel";
-import { SessionConsumptionChart } from "@/app/[locale]/app/charge-points/components/SessionConsumptionChart";
+import type { ChargingSessionListEntry } from "@/app/[locale]/app/charge-points/components/ChargingSessionsPanel";
 import { StatusHistoryPanel } from "@/app/[locale]/app/charge-points/components/StatusHistoryPanel";
 import type { ChargePointConsumption, MeterSample, MeterSampleSummary } from "@/lib/api-metering";
 import type { ConnectionStateEvent, ConnectorStatusEvent } from "@/lib/api-status-history";
+
+// The consumption and sessions tabs draw charts (recharts), which the
+// marketing pages must not download up front: these panels are loaded the
+// first time their tab is opened, or hovered.
+const loadConsumptionPanel = () =>
+  import("@/app/[locale]/app/charge-points/components/ChargePointConsumptionPanel");
+const loadSessionsPanel = () =>
+  import("@/app/[locale]/app/charge-points/components/ChargingSessionsPanel");
+const loadSessionConsumptionChart = () =>
+  import("@/app/[locale]/app/charge-points/components/SessionConsumptionChart");
+
+const PanelSkeleton = () => <Skeleton className="h-80 w-full" />;
+
+const ChargePointConsumptionPanel = dynamic(
+  () => loadConsumptionPanel().then((module) => module.ChargePointConsumptionPanel),
+  { loading: PanelSkeleton },
+);
+const ChargingSessionsPanel = dynamic(
+  () => loadSessionsPanel().then((module) => module.ChargingSessionsPanel),
+  { loading: PanelSkeleton },
+);
+const SessionConsumptionChart = dynamic(
+  () => loadSessionConsumptionChart().then((module) => module.SessionConsumptionChart),
+  { loading: PanelSkeleton },
+);
+
+const preloadChartTabs = () => {
+  void loadConsumptionPanel();
+  void loadSessionsPanel();
+  void loadSessionConsumptionChart();
+};
 
 type PreviewTab = "main" | "consumption" | "sessions" | "alerts";
 
@@ -629,7 +656,7 @@ export const ChargePointPreviewTabs = () => {
         onValueChange={(value) => setTab(value as PreviewTab)}
         className="overflow-auto"
       >
-        <TabsList>
+        <TabsList onPointerEnter={preloadChartTabs} onFocus={preloadChartTabs}>
           {PREVIEW_TABS.map((option) => (
             <TabsTrigger key={option} value={option}>
               {t(`appPage.chargePoints.detail.tabs.${option}`)}
