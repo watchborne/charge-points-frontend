@@ -2,12 +2,13 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import { notFound } from "next/navigation";
 import { hasLocale, NextIntlClientProvider } from "next-intl";
-import { setRequestLocale } from "next-intl/server";
+import { getMessages, setRequestLocale } from "next-intl/server";
 
 import "../../globals.css";
 import { QueryProvider } from "@/app/app/providers/QueryProvider";
 import { ThemeProvider } from "@/app/components/ThemeProvider";
 import { ToastNotification } from "@/app/components/ToastNotification/ToastNotification";
+import { CLIENT_MESSAGES, pickMessages } from "@/i18n/client-messages";
 import type { Locale } from "@/i18n/locale";
 import { routing } from "@/i18n/routing";
 
@@ -56,6 +57,7 @@ export default async function RootLayout({ children, params }: Props) {
   if (!hasLocale(routing.locales, locale)) notFound();
 
   setRequestLocale(locale as Locale);
+  const messages = pickMessages(await getMessages(), CLIENT_MESSAGES.app);
 
   return (
     <html lang={locale} suppressHydrationWarning>
@@ -63,7 +65,7 @@ export default async function RootLayout({ children, params }: Props) {
         <ThemeProvider>
           <QueryProvider>
             <WebSocketDataProvider>
-              <NextIntlClientProvider>
+              <NextIntlClientProvider messages={messages}>
                 <div className="flex min-h-screen flex-col bg-muted/30">
                   <Header />
                   <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full">
