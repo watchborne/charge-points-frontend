@@ -240,6 +240,8 @@ i18n/request.ts         # next-intl config: locale from the [locale] route param
                         #   (via requestLocale), not a cookie — that's what makes
                         #   these routes static-generation-eligible again
 messages/{fr,en}.json   # translations
+i18n/client-messages.ts # CLIENT_MESSAGES: the namespaces each root layout hands
+                        #   to its Client Components (pickMessages), see i18n below
 emails/templates/       # Supabase auth email templates (invite.html, signup.html;
                         #   magic-link.html is unused, kept from the pre-OTP flow)
 ```
@@ -659,6 +661,17 @@ trick needed any more). The footer's `LocaleSwitcher` switches locale via
 next-intl's own navigation APIs (`i18n/navigation.ts`'s `useRouter().replace(
 pathname, {locale})`), not a query param. Add keys to **both**
 `messages/fr.json` and `messages/en.json`.
+
+**Client messages:** each root layout passes `NextIntlClientProvider` only the
+namespaces its Client Components use, `pickMessages(await getMessages(),
+CLIENT_MESSAGES.<layout>)` (`i18n/client-messages.ts`). Without `messages`,
+the provider serializes the whole catalogue into every page's HTML and RSC
+payload. Server Components read the full catalogue on the server and are not
+concerned. A Client Component that starts using a namespace (or, on the
+marketing layout, an `appPage` subtree) its layout does not list must add it
+to `CLIENT_MESSAGES`, or the key renders raw:
+`i18n/__tests__/client-messages.test.ts` walks each layout's client import
+graph and fails on such a key, but only for keys written as literals.
 
 **Navigation:** use `Link`, `redirect`, `usePathname`, `useRouter` from
 `@/i18n/navigation` (not `next/link` / `next/navigation`) for anything that
