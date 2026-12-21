@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, it, expect } from "vitest";
 
 import { ThemeProvider, useTheme } from "../ThemeProvider";
@@ -54,5 +55,26 @@ describe("ThemeProvider", () => {
     expect(screen.getByRole("button").textContent).toBe("dark");
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
+  });
+
+  // The provider wraps every layout: a remount would rerun every effect below
+  // it (duplicate API requests, a second QueryClient) on each page load.
+  it("SHOULD mount its children once WHEN it restores the stored theme", () => {
+    localStorage.setItem(THEME_STORAGE_KEY, "dark");
+    let mounts = 0;
+    const MountCounter = () => {
+      useEffect(() => {
+        mounts += 1;
+      }, []);
+      return null;
+    };
+
+    render(
+      <ThemeProvider>
+        <MountCounter />
+      </ThemeProvider>,
+    );
+
+    expect(mounts).toBe(1);
   });
 });
