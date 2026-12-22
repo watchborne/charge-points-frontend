@@ -1,53 +1,93 @@
 name: Cleanup PR Caches
 
 # GitHub caps the Actions cache at 10 GB per repository and evicts the
-# least-recently-used entries past that. This repo sat at 10.3 GB with 7.8 GB of
-# it — 54 of 63 entries — belonging to pull requests that had already merged or
-# closed, so live caches were being evicted to keep dead ones. Entries saved
-# during a `pull_request` run are scoped to `refs/pull/<n>/merge`, which makes
-# them cheap to drop wholesale once the PR ends.
+# least-recently-used entries past that, so caches belonging to pull requests
+# that have ended push out live ones. Entries saved during a `pull_request` run
+# are scoped to `refs/pull/<n>/merge`, which makes them cheap to drop wholesale
+# once the PR is closed or merged.
 #
-# `pull_request_target` rather than `pull_request`: this repo is public, and a
-# fork PR's `pull_request` token is read-only, so the deletion would fail on
-# exactly the PRs nobody else will clean up after. This is the safe shape of
-# `pull_request_target` — nothing is checked out and no pull request code runs,
-# only a `gh api` call against a ref derived from the event payload.
+# The sweep runs on a schedule rather than when a PR closes: on a public
+# repository `pull_request_target` is restricted by default, and a
+# `pull_request` job has a read-only token on Dependabot and fork PRs, exactly
+# the ones nobody else cleans up after. A scheduled run has a full token and
+# runs no pull request code. A closed PR's caches live until the next run.
+#
+# Run it by hand with `dry-run` to list what would be deleted.
 on:
-  pull_request_target:
-    types: [closed]
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "List the caches that would be deleted, without deleting them"
+        type: boolean
+        default: false
 
 permissions:
   actions: write
+  pull-requests: read
 
 concurrency:
-  group: cleanup-caches-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: cleanup-pr-caches
+  cancel-in-progress: false
 
 jobs:
   cleanup:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - name: Delete every cache scoped to this pull request
+      - name: Delete the caches of closed pull requests
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          REF: refs/pull/${{ github.event.pull_request.number }}/merge
+          DRY_RUN: ${{ inputs.dry-run }}
         run: |
           set -uo pipefail
 
-          IDS=$(gh api --paginate "/repos/$REPO/actions/caches?ref=$REF" --jq '.actions_caches[].id')
-          if [ -z "$IDS" ]; then
-            echo "No caches scoped to $REF"
+          # One "<cache id> <pull request number>" line per PR-scoped cache.
+          # Caches on other refs (the default branch's) are never touched.
+          if ! CACHES=$(gh api --paginate "/repos/$REPO/actions/caches?per_page=100" \
+            --jq '.actions_caches[] | select(.ref | test("^refs/pull/[0-9]+/merge$")) | "\(.id) \(.ref | split("/")[2])"'); then
+            echo "::error::could not list the caches of $REPO"
+            exit 1
+          fi
+
+          if [ -z "$CACHES" ]; then
+            echo "No pull request caches"
             exit 0
           fi
 
-          # A failed delete is a warning, not a failure: the entry may have been
-          # evicted between the list and the delete, and there is nothing to fix.
-          echo "$IDS" | while read -r id; do
-            if gh api -X DELETE "/repos/$REPO/actions/caches/$id" >/dev/null 2>&1; then
-              echo "deleted cache $id"
-            else
-              echo "::warning::could not delete cache $id"
+          deleted=0
+          kept=0
+          failed=0
+
+          for number in $(echo "$CACHES" | awk '{print $2}' | sort -un); do
+            # A lookup that fails says nothing about the PR: keep its caches.
+            if ! state=$(gh api "/repos/$REPO/pulls/$number" --jq .state 2>/dev/null); then
+              echo "::warning::could not read the state of pull request #$number, keeping its caches"
+              failed=$((failed + 1))
+              continue
             fi
+
+            if [ "$state" != "closed" ]; then
+              echo "#$number is $state, keeping its caches"
+              kept=$((kept + 1))
+              continue
+            fi
+
+            for id in $(echo "$CACHES" | awk -v n="$number" '$2 == n {print $1}'); do
+              if [ "$DRY_RUN" = "true" ]; then
+                echo "would delete cache $id of closed pull request #$number"
+                deleted=$((deleted + 1))
+              elif gh api -X DELETE "/repos/$REPO/actions/caches/$id" >/dev/null 2>&1; then
+                echo "deleted cache $id of closed pull request #$number"
+                deleted=$((deleted + 1))
+              else
+                # Evicted between the list and the delete: nothing left to fix.
+                echo "::warning::could not delete cache $id of pull request #$number"
+                failed=$((failed + 1))
+              fi
+            done
           done
+
+          echo "Caches deleted: $deleted; pull requests still open: $kept; skipped or failed: $failed"
