@@ -14,9 +14,9 @@ Stack: **Next.js 16 (App Router)**, React 19, TypeScript (strict),
 toast notifications, `recharts` for charts, `@sentry/nextjs` for error
 tracking. Dev server runs on **port 3001**. Domain types come from
 `@watchborne/charge-points-types`.
-Production builds run with `next build --webpack` (see Commands below) — a
-Turbopack/Netlify tracing bug forces webpack for `next build` specifically;
-`next dev` still uses Turbopack.
+Both the dev server and production builds run on webpack (`next dev --webpack`,
+`next build --webpack`, see Commands below): a Turbopack/Netlify tracing bug
+forces it for `next build`, and the dev script passes the flag too.
 
 ## Layout
 
