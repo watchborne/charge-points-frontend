@@ -16,8 +16,9 @@ export function Navbar() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    const supabase = createClient();
+
     const checkUser = async () => {
-      const supabase = createClient();
       const {
         data: { user },
       } = await supabase.auth.getUser();
@@ -26,6 +27,18 @@ export function Navbar() {
     };
 
     checkUser();
+
+    // The marketing pages stay mounted across a sign-out (the homepage redirects to itself),
+    // so the navbar must follow the session instead of reading it only once.
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") {
+        setUser(null);
+      }
+    });
+
+    return () => subscription.unsubscribe();
   }, []);
 
   const links = [

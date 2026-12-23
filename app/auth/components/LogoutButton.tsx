@@ -16,10 +16,14 @@ export const LogoutButton = ({ className }: { className?: string }) => {
   const handleLogout = async () => {
     setIsLoggingOut(true);
 
-    const supabase = createClient();
-    await supabase.auth.signOut();
+    try {
+      const supabase = createClient();
+      await supabase.auth.signOut();
 
-    router.push("/");
+      router.push("/");
+    } finally {
+      setIsLoggingOut(false);
+    }
   };
 
   return (
