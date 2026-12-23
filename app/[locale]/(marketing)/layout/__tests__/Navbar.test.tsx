@@ -1,11 +1,12 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createBrowserClient, signOut, getUser } = vi.hoisted(() => ({
+const { createBrowserClient, signOut, getUser, onAuthStateChange } = vi.hoisted(() => ({
   createBrowserClient: vi.fn(),
   signOut: vi.fn(),
   getUser: vi.fn(),
+  onAuthStateChange: vi.fn(),
 }));
 
 vi.mock("@supabase/ssr", () => ({ createBrowserClient }));
@@ -50,7 +51,10 @@ import { Navbar } from "../Navbar";
 beforeEach(() => {
   signOut.mockReset().mockResolvedValue({ error: null });
   getUser.mockReset();
-  createBrowserClient.mockReturnValue({ auth: { getUser, signOut } });
+  onAuthStateChange.mockReset().mockReturnValue({
+    data: { subscription: { unsubscribe: vi.fn() } },
+  });
+  createBrowserClient.mockReturnValue({ auth: { getUser, signOut, onAuthStateChange } });
 });
 
 afterEach(() => {
@@ -80,6 +84,22 @@ describe("Navbar", () => {
       expect(screen.getByRole("button", { name: /logout/i })).toBeTruthy();
       expect(screen.queryByRole("link", { name: /login/i })).toBeNull();
       expect(screen.queryByRole("link", { name: /request alpha access/i })).toBeNull();
+    });
+  });
+
+  it("SHOULD swap the logout button for the login button WHEN the user signs out", async () => {
+    getUser.mockResolvedValue({ data: { user: { id: "user-123" } } });
+
+    render(<Navbar />);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /logout/i })).toBeTruthy());
+
+    const listener = onAuthStateChange.mock.calls[0][0] as (event: string) => void;
+    act(() => listener("SIGNED_OUT"));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: /logout/i })).toBeNull();
+      expect(screen.getByRole("link", { name: /login/i })).toBeTruthy();
     });
   });
 });
